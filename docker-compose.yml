@@ -1,13 +1,32 @@
 services:
+  qdrant:
+    image: qdrant/qdrant:latest
+    ports:
+      - "6333:6333"
+    networks:
+      - network
+    volumes:
+      - ./qdrant-storage:/qdrant/storage
+
   app:
     build:
       context: .
+    depends_on:
+      - qdrant
     ports:
       - "${PATHWAY_PORT:-8000}:${PATHWAY_PORT:-8000}"
     networks:
       - network
     environment:
       PATHWAY_PORT: "${PATHWAY_PORT:-8000}"
+      QDRANT_URL: "${QDRANT_URL:-http://qdrant:6333}"
+      QDRANT_COLLECTION: "${QDRANT_COLLECTION:-battista_documents}"
+      QDRANT_API_KEY: "${QDRANT_API_KEY:-}"
+      RUSTFS_ENDPOINT: "${RUSTFS_ENDPOINT:-}"
+      RUSTFS_STATUS_BUCKET: "${RUSTFS_STATUS_BUCKET:-indexing-status}"
+      RUSTFS_ACCESS_KEY: "${RUSTFS_ACCESS_KEY:-}"
+      RUSTFS_SECRET_KEY: "${RUSTFS_SECRET_KEY:-}"
+      RUSTFS_REGION: "${RUSTFS_REGION:-us-east-1}"
     volumes:
       - ./data:/app/data
       - ./secrets:/app/secrets

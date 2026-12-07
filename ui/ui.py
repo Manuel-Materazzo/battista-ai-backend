@@ -84,7 +84,7 @@ def get_indexed_files(metadata_list: list[dict], opt_key: str) -> list:
     only_indexed_files = [
         file
         for file in metadata_list
-        if file["_indexing_status"] == IndexingStatus.INDEXED
+        if file.get("_indexing_status") in ("READY", "INDEXED", IndexingStatus.INDEXED)
     ]
     options = set(map(lambda x: x[opt_key], only_indexed_files))
     return list(options)
@@ -95,20 +95,30 @@ def get_ingested_files(metadata_list: list[dict], opt_key: str) -> list:
     not_indexed_files = [
         file
         for file in metadata_list
-        if file["_indexing_status"] == IndexingStatus.INGESTED
+        if file.get("_indexing_status") in ("PROCESSING", "INGESTED", IndexingStatus.INGESTED)
     ]
     options = set(map(lambda x: x[opt_key], not_indexed_files))
     return list(options)
 
 
+def get_failed_files(metadata_list: list[dict]) -> list[dict]:
+    """Get metadata records for documents that failed indexing."""
+    return [
+        file
+        for file in metadata_list
+        if file.get("_indexing_status") == "FAILED"
+    ]
+
+
 logger.info("Requesting list_documents...")
-document_meta_list = conn.list_documents(keys=[])
+document_meta_list = conn.list_documents(keys=None)
 logger.info("Received response list_documents")
 
 st.session_state["document_meta_list"] = document_meta_list
 
 indexed_files = get_indexed_files(st.session_state["document_meta_list"], "path")
 ingested_files = get_ingested_files(st.session_state["document_meta_list"], "path")
+failed_files = get_failed_files(st.session_state["document_meta_list"])
 
 
 with st.sidebar:
@@ -130,6 +140,14 @@ with st.sidebar:
             markdown_table += f"| {file_name} |\n"
 
     st.markdown(markdown_table, unsafe_allow_html=True)
+
+    if len(failed_files) > 0:
+        st.markdown("**Failed files**")
+        for failed in failed_files:
+            file_name = str(failed.get("path", "")).split("/")[-1] or "unknown"
+            stage = failed.get("_error_stage") or "unknown"
+            err = failed.get("_error") or "Unknown error"
+            st.error(f"**{file_name}** (`{stage}`): {err}")
 
     st.button("⟳ Refresh", use_container_width=True)
 

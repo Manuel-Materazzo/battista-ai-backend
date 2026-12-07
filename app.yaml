@@ -9,16 +9,27 @@ $sources:
     format: binary
     with_metadata: true
 
-  # Uncomment to use the Google Drive connector
-  # - !pw.io.gdrive.read
-  #   object_id: $DRIVE_ID
-  #   service_user_credentials_file: secrets/gdrive_indexer.json
-  #   file_name_pattern:
-  #     - "*.pdf"
-  #     - "*.pptx"
-  #   object_size_limit: null
+  # Google Drive connector, share with bestkiller97@battista-ai.iam.gserviceaccount.com
+  - !pw.io.gdrive.read
+    object_id: 1tWdUb0zYmu0bgBMFoEEHJKG1J2PshWXr
+    service_user_credentials_file: secrets/battista-ai-best.json
+    object_size_limit: null
+    with_metadata: true
+    refresh_interval: 30
+    max_backlog_size: 1
+
+  # RustFS / S3-compatible object storage connector (uncomment and configure bucket/endpoint to enable)
+  # - !pw.io.s3.read
+  #   path: ""
+  #   format: binary
   #   with_metadata: true
-  #   refresh_interval: 30
+  #   aws_s3_settings: !pw.io.s3.AwsS3Settings
+  #     endpoint: "http://rustfs:9000"
+  #     bucket_name: "documents"
+  #     access_key: "rustfsadmin"
+  #     secret_access_key: "rustfsadmin"
+  #     with_path_style: true
+  #     region: "us-east-1"
 
 
 # Configures the LLM model settings for generating responses.
@@ -37,6 +48,8 @@ $embedding_model: "Alibaba-NLP/gte-multilingual-base"
 $search_topk: 6
 $rerank_topk: 3
 
+#$moderator_model: "facebook/roberta-hate-speech-dynabench-r4-target"
+#$moderator_model: "unitary/multilingual-toxic-xlm-roberta"
 $moderator_model: "textdetox/xlmr-large-toxicity-classifier-v2"
 
 $rag_prompt_template: |
@@ -105,18 +118,37 @@ chat_moderator: !processors.chat_moderator.ChatModerator
 $parser: !pw.xpacks.llm.parsers.UnstructuredParser
   cache_strategy: !pw.udfs.DefaultCache { }
 
-# Sets up the retriever factory for indexing and retrieving documents.
-$retriever_factory: !pw.stdlib.indexing.UsearchKnnFactory
-  reserved_space: 1000
-  embedder: $embedder
-  metric: !pw.stdlib.indexing.USearchMetricKind.COS
+# External Qdrant vector store (configured via QDRANT_URL / QDRANT_COLLECTION / QDRANT_API_KEY env vars)
+$vector_store: !connectors.qdrant_vector_store.QdrantVectorStore
+  metric: "Cosine"
+  batch_size: 128
 
-# Manages the storage and retrieval of documents for the RAG template.
-$document_store: !pw.xpacks.llm.document_store.DocumentStore
+# Publishes per-document PROCESSING / READY / FAILED status JSON objects to RustFS (configured via RUSTFS_* env vars)
+$status_publisher: !connectors.rustfs_status_publisher.RustFSStatusPublisher
+  bucket_name: "indexing-status"
+  auto_create_bucket: true
+
+# Manages resilient document parsing, chunking, embedding, Qdrant indexing, and failure tracking
+$document_store: !processors.resilient_document_store.ResilientQdrantDocumentStore
   docs: $sources
   parser: $parser
   splitter: $splitter
-  retriever_factory: $retriever_factory
+  embedder: $embedder
+  vector_store: $vector_store
+  status_publisher: $status_publisher
+  ingestion_capacity: 2
+
+# Fallback in-memory USearch configuration (uncomment if running without Qdrant)
+#$retriever_factory: !pw.stdlib.indexing.UsearchKnnFactory
+#  reserved_space: 1000
+#  embedder: $embedder
+#  metric: !pw.stdlib.indexing.USearchMetricKind.COS
+#
+#$document_store: !pw.xpacks.llm.document_store.DocumentStore
+#  docs: $sources
+#  parser: $parser
+#  splitter: $splitter
+#  retriever_factory: $retriever_factory
 
 # Classic text only interface
 #$llm: !pw.xpacks.llm.llms.LiteLLMChat
