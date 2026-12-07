@@ -158,7 +158,7 @@ class QAScopedRestServer(BaseRestServer):
         """Fetch candidate context documents from the running /v1/retrieve endpoint."""
         search_topk = getattr(self.rag_question_answerer, "search_topk", 6)
 
-        # Allow custom retrieval helper if implemented by the question answerer
+        # Allow custom retrieval helper if implemented by the question answerer or its indexer
         if hasattr(self.rag_question_answerer, "retrieve_docs"):
             try:
                 res = self.rag_question_answerer.retrieve_docs(
@@ -169,6 +169,18 @@ class QAScopedRestServer(BaseRestServer):
                 return res
             except Exception as e:
                 logger.warning("Custom retrieve_docs helper failed: %s", e)
+
+        indexer = getattr(self.rag_question_answerer, "indexer", None)
+        if indexer is not None and hasattr(indexer, "retrieve_docs"):
+            try:
+                res = indexer.retrieve_docs(
+                    query=prompt, k=search_topk, filters=filters
+                )
+                if inspect.isawaitable(res):
+                    return await res
+                return res
+            except Exception as e:
+                logger.warning("Indexer retrieve_docs helper failed: %s", e)
 
         retrieve_host = "127.0.0.1" if self.host in ("0.0.0.0", "") else self.host
         url = f"http://{retrieve_host}:{self.port}/v1/retrieve"
